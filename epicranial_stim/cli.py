@@ -91,6 +91,10 @@ def main(argv: list[str] | None = None) -> None:
         help="Export GDS mask file(s)",
     )
     parser.add_argument(
+        "--device", action="store_true",
+        help="Run device survivability analysis",
+    )
+    parser.add_argument(
         "--verbose", "-v", action="store_true",
         help="Verbose output",
     )
@@ -181,6 +185,15 @@ def main(argv: list[str] | None = None) -> None:
             sweep_result,
         )
         print(f"  {p}")
+
+    if args.device:
+        from .device import assess_survivability, format_report
+        result = assess_survivability(current=args.current, duration=args.duration)
+        report = format_report(result)
+        print("\n" + report)
+        report_path = output_dir / "device_survivability.txt"
+        report_path.write_text(report, encoding="utf-8")
+        print(f"Device report saved to {report_path}")
 
     if args.dxf:
         for layout in layouts:

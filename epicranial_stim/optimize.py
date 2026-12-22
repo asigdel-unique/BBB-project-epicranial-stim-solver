@@ -81,16 +81,19 @@ class SweepResult:
 
 
 def _compute_focality(field, cortex_z_idx: int) -> float:
-    """Radius at which |J| on cortex drops to 50% of its on-axis peak."""
+    """Half-width at half-maximum of |J| on the cortex surface."""
     J_cortex = field.J_mag[:, cortex_z_idx]
-    peak = J_cortex[0]
+    peak_idx = int(np.argmax(J_cortex))
+    peak = J_cortex[peak_idx]
     if peak < 1e-12:
         return field.r[-1]
-    half = peak * 0.5
-    idx = np.searchsorted(-J_cortex, -half)
-    if idx >= len(field.r):
+    above = J_cortex >= 0.5 * peak
+    indices = np.where(above)[0]
+    if len(indices) == 0:
         return field.r[-1]
-    return float(field.r[min(idx, len(field.r) - 1)])
+    r_left = field.r[indices[0]]
+    r_right = field.r[indices[-1]]
+    return 0.5 * (r_right - r_left)
 
 
 def _cortex_surface_idx(z: np.ndarray, layers: Sequence[TissueLayer]) -> int:
@@ -190,7 +193,7 @@ def run_sweep(
 
             cortex_idx = _cortex_surface_idx(field.z, layers)
             foc = _compute_focality(field, cortex_idx)
-            jp = float(field.J_mag[0, cortex_idx])
+            jp = float(np.max(field.J_mag[:, cortex_idx]))
 
             points.append(SweepPoint(
                 center_radius=cr, ring_radius=rr,

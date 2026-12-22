@@ -62,54 +62,83 @@ DEFAULT_LAYERS: tuple[TissueLayer, ...] = (
 
 
 # ---------------------------------------------------------------------------
-# Transfer-matrix spectral Green's function
+# Depth-propagated layered Green's function
 # ---------------------------------------------------------------------------
 
-def _transfer_matrix_greens(
+def _layered_greens_table(
     k: np.ndarray,
+    z: np.ndarray,
     layers: Sequence[TissueLayer],
-) -> np.ndarray:
-    """Spectral Green's function G(k) at z = 0 for a unit disc source.
+) -> tuple[np.ndarray, np.ndarray]:
+    """Layered Green's function G(k, z) and dG/dz(k, z).
 
-    Uses the propagation-matrix approach through N layers.  The last layer
-    is treated as a semi-infinite half-space (no reflection from below).
+    Returns arrays of shape (Nk, Nz) satisfying:
+    - -sigma_0 * dG/dz(k, 0+) = 1
+    - G continuous across every layer interface
+    - sigma(z) * dG/dz continuous across every layer interface
+    - Downward-only decay in the bottom semi-infinite layer
 
-    Returns G(k) such that V(r, z=0) = integral_0^inf G(k) J0(kr) k dk.
+    R_bot (reflection at layer bottom) is stored separately from
+    R_top = exp(-2*k*d) * R_bot so large k*d never overflows.
     """
-    n = len(layers)
-    G = np.ones_like(k, dtype=complex)
+    Nk = len(k)
+    Nz = len(z)
+    n_layers = len(layers)
 
-    gamma = [np.sqrt(k**2 + 0j) for _ in layers]
+    z_tops = np.zeros(n_layers)
+    for i in range(1, n_layers):
+        z_tops[i] = z_tops[i - 1] + layers[i - 1].thickness
 
-    sigma = np.array([lay.sigma for lay in layers])
+    sigmas = np.array([lay.sigma for lay in layers])
 
-    if n == 1:
-        return 1.0 / (sigma[0] * k)
+    # --- bottom-up: reflection coefficients and effective admittance --------
+    R_bot = [np.zeros(Nk)] * n_layers
+    R_top = [np.zeros(Nk)] * n_layers
+    Y = [None] * n_layers
+    Y[-1] = sigmas[-1] * k
 
-    reflection = np.zeros_like(k, dtype=complex)
-    for i in range(n - 1, 0, -1):
-        s_i = sigma[i]
-        s_im1 = sigma[i - 1]
-        d_im1 = layers[i - 1].thickness
-        g_im1 = gamma[i - 1]
+    for i in range(n_layers - 2, -1, -1):
+        d_i = layers[i].thickness
+        s_i = sigmas[i]
+        R_bot[i] = (s_i * k - Y[i + 1]) / (s_i * k + Y[i + 1] + 1e-30)
+        R_top[i] = R_bot[i] * np.exp(-2.0 * k * d_i)
+        Y[i] = s_i * k * (1.0 - R_top[i]) / (1.0 + R_top[i] + 1e-30)
 
-        r_i = (s_im1 - s_i) / (s_im1 + s_i)
+    # --- top-down: amplitude coefficients -----------------------------------
+    D = [None] * n_layers
+    D[0] = 1.0 / (sigmas[0] * k * (1.0 - R_top[0]) + 1e-30)
 
-        if i == n - 1:
-            reflection = r_i
+    for i in range(n_layers - 1):
+        d_i = layers[i].thickness
+        exp_neg = np.exp(-k * d_i)
+        D[i + 1] = D[i] * (1.0 + R_bot[i]) * exp_neg / (1.0 + R_top[i + 1] + 1e-30)
+
+    # --- evaluate G and dG/dz at each (k, z) --------------------------------
+    G = np.zeros((Nk, Nz))
+    dGdz = np.zeros((Nk, Nz))
+
+    for iz in range(Nz):
+        zval = z[iz]
+        layer_idx = n_layers - 1
+        for li in range(n_layers - 1):
+            if zval < z_tops[li + 1]:
+                layer_idx = li
+                break
+
+        z_local = zval - z_tops[layer_idx]
+
+        if layer_idx == n_layers - 1:
+            exp_down = np.exp(-k * z_local)
+            G[:, iz] = D[layer_idx] * exp_down
+            dGdz[:, iz] = -k * D[layer_idx] * exp_down
         else:
-            exp_term = np.exp(-2 * g_im1 * d_im1)
-            exp_term = np.where(np.isfinite(exp_term), exp_term, 0.0)
-            reflection = (r_i + reflection * exp_term) / (
-                1.0 + r_i * reflection * exp_term
-            )
+            d_i = layers[layer_idx].thickness
+            exp_down = np.exp(-k * z_local)
+            exp_up = R_bot[layer_idx] * np.exp(-k * (2.0 * d_i - z_local))
+            G[:, iz] = D[layer_idx] * (exp_down + exp_up)
+            dGdz[:, iz] = D[layer_idx] * k * (-exp_down + exp_up)
 
-    G = 1.0 / (sigma[0] * k) * (1.0 + reflection) / (1.0 - reflection + 1e-30)
-
-    with np.errstate(invalid="ignore"):
-        G = np.where(np.isfinite(G), G, 1.0 / (sigma[0] * k + 1e-30))
-
-    return np.real(G)
+    return G, dGdz
 
 
 def _disc_source_spectrum(k: np.ndarray, a: float) -> np.ndarray:
@@ -186,39 +215,43 @@ def solve_field(
     r = np.linspace(1e-6, r_max, Nr)
     z = np.linspace(0, z_max, Nz)
 
-    k_max = 20.0 / min(c.radius for c in layout.contacts)
-    k = np.linspace(1e-2, k_max, Nk)
-    dk = k[1] - k[0]
+    a_min = min(c.radius for c in layout.contacts)
+    k = np.geomspace(1e-2, 40.0 / a_min, Nk)
+    weights = np.gradient(k)
 
-    G0 = _transfer_matrix_greens(k, layers)
-
-    V = np.zeros((Nr, Nz))
-
-    for contact in layout.contacts:
-        I_c = contact.current
-        a = contact.radius
-        S = _disc_source_spectrum(k, a)
-
-        for iz, zval in enumerate(z):
-            depth_atten = np.exp(-k * zval)
-
-            for ir, rval in enumerate(r):
-                # Field evaluated along x-axis: point at (rval, 0).
-                r_eff = np.sqrt((rval - contact.x)**2 + contact.y**2)
-
-                integrand = G0 * S * special.j0(k * r_eff) * depth_atten * k
-                V[ir, iz] += I_c / (2 * np.pi * a**2) * np.sum(integrand) * dk
-
+    G_table, dGdz_table = _layered_greens_table(k, z, layers)
     sigma_z = _sigma_profile(z, layers)
 
-    Jr = np.zeros_like(V)
-    Jz = np.zeros_like(V)
+    V = np.zeros((Nr, Nz))
+    Jr = np.zeros((Nr, Nz))
+    Jz = np.zeros((Nr, Nz))
 
-    dr = r[1] - r[0]
-    dz = z[1] - z[0] if Nz > 1 else 1e-6
+    for contact in layout.contacts:
+        scale = contact.current / (np.pi * contact.radius**2)
+        S = _disc_source_spectrum(k, contact.radius)
 
-    Jr[:, :] = -sigma_z[np.newaxis, :] * np.gradient(V, dr, axis=0)
-    Jz[:, :] = -sigma_z[np.newaxis, :] * np.gradient(V, dz, axis=1)
+        rho = np.sqrt((r - contact.x) ** 2 + contact.y ** 2)
+        cos_dir = np.where(rho > 1e-15, (r - contact.x) / rho, 0.0)
+
+        K_RHO = k[np.newaxis, :] * rho[:, np.newaxis]
+        J0_all = special.j0(K_RHO)
+        J1_all = special.j1(K_RHO)
+
+        Skw = S * k * weights
+        Skw2 = S * k ** 2 * weights
+
+        V += scale * (J0_all * Skw[np.newaxis, :]) @ G_table
+        Jz += (
+            -scale
+            * ((J0_all * Skw[np.newaxis, :]) @ dGdz_table)
+            * sigma_z[np.newaxis, :]
+        )
+        Jr += (
+            scale
+            * ((J1_all * Skw2[np.newaxis, :] * cos_dir[:, np.newaxis]) @ G_table)
+            * sigma_z[np.newaxis, :]
+        )
+
     J_mag = np.sqrt(Jr**2 + Jz**2)
 
     return FieldResult(r=r, z=z, V=V, Jr=Jr, Jz=Jz, J_mag=J_mag, sigma_at_z=sigma_z)
@@ -361,6 +394,7 @@ def check_safety(
     charge_density_limit: float = CHARGE_DENSITY_LIMIT,
     current_density_limit: float = CURRENT_DENSITY_LIMIT,
     dT_limit: float = THERMAL_LIMIT,
+    layers: Sequence[TissueLayer] = DEFAULT_LAYERS,
 ) -> SafetyVerdict:
     """Evaluate all three safety criteria.
 
@@ -375,12 +409,18 @@ def check_safety(
         Maximum allowable current density at cortex surface [A/m^2].
     dT_limit : float
         Maximum allowable temperature rise [K].
+    layers : sequence of TissueLayer
+        Tissue stack, used to locate the cortex surface.
     """
     qd = layout.charge_density_per_contact()
     qd_max = float(np.max(qd))
 
-    jd = layout.current_density_per_contact()
-    jd_max = float(np.max(jd))
+    cortex_z = sum(
+        lay.thickness for lay in layers[:-1] if np.isfinite(lay.thickness)
+    )
+    cortex_idx = int(np.searchsorted(field.z, cortex_z))
+    cortex_idx = min(cortex_idx, len(field.z) - 1)
+    jd_max = float(np.max(field.J_mag[:, cortex_idx]))
 
     return SafetyVerdict(
         charge_density_ok=qd_max <= charge_density_limit,
