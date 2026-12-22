@@ -1,3 +1,5 @@
+#https://doi.org/10.5281/zenodo.25542099
+
 # epicranial-stim-solver
 
 **Design and safety-limit solver for concentric (4+1) vs. bipolar epicranial neural stimulation arrays**
