@@ -2,11 +2,13 @@
 
 **Design and safety-limit solver for concentric (4+1) vs. bipolar epicranial neural stimulation arrays**
 
-A fast, open-source Python tool that turns electrode layout choices into repeatable pass/fail safety bounds across three coupled limits:
+Open-source Python tool for designing epicranial DC stimulation electrodes with repeatable pass/fail safety bounds across three coupled limits:
 
-1. **Spatial focality** -- How tightly current stays confined beneath the center contact compared with a standard bipolar pair.
-2. **Electrochemical safety** -- Charge density per phase and average current density vs. water-electrolysis and material charge-injection limits.
-3. **Thermal rise** -- Steady-state and transient Joule heating across layered skull, CSF, and cortex tissue over a 300 s protocol.
+1. **Spatial focality** -- Layered-tissue field solver (Hankel transform + transfer-matrix Green's function) comparing concentric 4+1 vs. bipolar current confinement.
+2. **Electrochemical safety** -- Charge density and current density at the cortex surface vs. DC protocol limits.
+3. **Thermal rise** -- Pennes bioheat equation (1-D in depth) with Joule heating across skull, CSF, and cortex.
+
+Additionally includes **thin-film device survivability modeling** for SU-8/Cr-Au-Pt/SU-8 electrode stacks, with trace Joule heating, electrode polarization, insulation breakdown margin, and electromigration checks.
 
 ## Installation
 
@@ -14,7 +16,7 @@ A fast, open-source Python tool that turns electrode layout choices into repeata
 pip install -e .
 ```
 
-With optional mask-export dependencies:
+With optional dependencies:
 
 ```bash
 pip install -e ".[all]"    # DXF + GDS export
@@ -34,6 +36,9 @@ epicranial-solver --layout concentric --center-radius 0.75e-3 --ring-radius 6e-3
 
 # Full parameter sweep with plots
 epicranial-solver --sweep --verbose -o results/
+
+# Device survivability analysis (eBBB protocol)
+epicranial-solver --layout both --device --current 0.8e-3 --duration 480
 ```
 
 ### Python API
@@ -57,31 +62,58 @@ thermal = solve_thermal(field, duration=300.0)
 # Check safety limits
 verdict = check_safety(layout, field, thermal)
 print(f"All pass: {verdict.all_pass}")
-print(f"Peak charge density: {verdict.charge_density_max:.4f} C/m^2")
+print(f"Peak cortical J: {verdict.current_density_max:.2f} A/m^2")
 print(f"Peak dT: {verdict.dT_max*1e3:.2f} mK")
+```
+
+### Device survivability
+
+```python
+from epicranial_stim.device import assess_survivability, format_report
+
+# Assess thin-film stack at eBBB protocol
+result = assess_survivability(current=0.8e-3, duration=480.0)
+print(format_report(result))
+# -> DEVICE SURVIVES: trace dT=3.1 mK, V_pol=0.25 V, insulation margin=13x
 ```
 
 ### Parameter sweep
 
 ```python
 from epicranial_stim.optimize import run_sweep
-from epicranial_stim.plotting import plot_design_map
 
 sweep = run_sweep(layout_type="concentric", verbose=True)
-fig = plot_design_map(sweep)
-fig.savefig("design_map.png", dpi=200)
 ```
+
+### Full analysis (14 IEEE-style figures)
+
+```bash
+python examples/full_analysis.py
+```
+
+Generates field cross-sections, depth profiles, lateral focality, current flow, sensitivity sweeps, device cross-section, survivability dashboards, and smooth vs. nano-Pt comparison.
 
 ## Module overview
 
 | Module | Purpose |
 |---|---|
 | `geometry.py` | Contact areas, current-sharing weights for bipolar and 4+1 layouts |
-| `solver.py` | Layered tissue potential/current density + Pennes bioheat temperature rise |
-| `optimize.py` | Parameter sweep to map feasible design zone |
+| `solver.py` | Depth-propagated layered Green's function, spectral field solver, Pennes bioheat |
+| `optimize.py` | Parameter sweep with HWHM focality and cortical peak mapping |
+| `sensitivity.py` | Skull thickness, conductivity, and current amplitude sweeps |
+| `device.py` | Thin-film electrode stack survivability (SU-8/Cr-Au-Pt/SU-8) |
 | `export.py` | CSV/JSON/LaTeX tables + optional DXF/GDS mask coordinates |
-| `plotting.py` | Layout, field cross-section, thermal history, and design-map plots |
-| `cli.py` | One-command analysis and export |
+| `plotting.py` | 14 IEEE Transactions-style figure types |
+| `cli.py` | One-command analysis, export, and device report |
+
+## Solver details
+
+The field solver uses a **depth-propagated layered Green's function** G(k, z) with:
+- Boundary condition: -sigma_0 * dG/dz(k, 0+) = 1
+- Continuity of G and sigma*dG/dz at every layer interface
+- R_bot / R_top separation to prevent exp(-2kd) overflow
+- Log-spaced wavenumber quadrature with spectral derivatives for Jr (J1) and Jz (dG/dz)
+- Verified against the homogeneous half-space analytical solution within 2%
 
 ## Tissue model
 
@@ -97,27 +129,50 @@ Default three-layer stack from published literature:
 
 | Limit | Default value | Source |
 |---|---|---|
-| Charge density | 40 uC/cm^2 (0.40 C/m^2) | Shannon 1992; Cogan 2008 |
-| Current density | 25 A/m^2 (cortical surface) | McCreery et al. 1990 |
+| Charge density | 10 kC/m^2 (1 C/cm^2) | DC protocol limit for noble-metal thin-film contacts |
+| Current density | 500 A/m^2 (cortical peak) | HD epicranial stimulation |
 | Temperature rise | 1.0 K | Datta et al. 2009 |
+
+## Device stack (default)
+
+Parameters from Sellen, Siwakoti, Sigdel et al., Front. Bioeng. Biotechnol. 13:1642063 (2025) and Roy, Siwakoti, ... Sigdel, ... Castagnola & Cai, bioRxiv 2026:
+
+| Layer | Material | Thickness |
+|---|---|---|
+| Substrate | SU-8 | 4 um |
+| Metal | Cr 15nm / Au 85nm / Pt 20nm | 120 nm |
+| Insulation | SU-8 | 5 um |
+
+- Sheet resistance: 2.44 +/- 0.39 ohm/sq (measured)
+- Electrode diameter: 650 um, nano-Pt roughness factor 4x
+- Center-to-cathode spacing: 2.25 mm
 
 ## Running tests
 
 ```bash
 pip install -e ".[dev]"
-pytest tests/ -v
+pytest tests/ -v    # 40 tests
 ```
+
+Tests include physics validation: homogeneous half-space accuracy, Jz interface continuity, and bipolar peak location.
+
+## References
+
+- Datta et al., NeuroImage 44 (2009) 1-10 (4x1 HD-tDCS ring)
+- Pennes, J. Appl. Physiol. 1 (1948) 93-122 (bioheat equation)
+- Cogan, Annu. Rev. Biomed. Eng. 10 (2008) 275-309 (electrode materials)
+- Sellen, Siwakoti, Sigdel et al., Front. Bioeng. Biotechnol. 13:1642063 (2025)
+- Roy, Siwakoti, ... Sigdel, ... Castagnola & Cai, bioRxiv (2026), doi:10.64898/2026.07.20.738792
 
 ## Citation
 
-If you use this tool, please cite:
-
-```
+```bibtex
 @software{sigdel2026epicranial,
   author = {Sigdel, Ashok},
-  title = {epicranial-stim-solver: Design and safety-limit solver for concentric vs. bipolar epicranial neural stimulation arrays},
+  title = {epicranial-stim-solver: Design and safety-limit solver for
+           concentric vs. bipolar epicranial neural stimulation arrays},
   year = {2026},
-  url = {https://github.com/ashoksigdel/epicranial-stim-solver}
+  url = {https://github.com/asigdel-unique/BBB-project-epicranial-stim-solver}
 }
 ```
 
