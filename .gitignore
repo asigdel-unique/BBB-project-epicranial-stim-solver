@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.egg-info/
+dist/
+build/
+output/
+output_example/
+*.dxf
+*.gds
+.pytest_cache/
