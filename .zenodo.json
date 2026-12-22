@@ -1,0 +1,24 @@
+{
+  "title": "epicranial-stim-solver: Design and safety-limit solver for concentric vs. bipolar epicranial neural stimulation arrays",
+  "description": "Open-source Python solver for epicranial DC stimulation electrode design. Computes layered-tissue electric fields (Hankel transform + transfer-matrix Green's function), Pennes bioheat thermal rise, three-way safety limits, parameter sweeps, and thin-film device survivability for SU-8/Cr-Au-Pt/SU-8 electrode stacks.",
+  "creators": [
+    {
+      "name": "Sigdel, Ashok",
+      "affiliation": "University of Arkansas, Fayetteville"
+    }
+  ],
+  "keywords": [
+    "epicranial stimulation",
+    "tDCS",
+    "electrode design",
+    "blood-brain barrier",
+    "neural stimulation",
+    "thin-film electrodes",
+    "safety analysis"
+  ],
+  "license": {
+    "id": "MIT"
+  },
+  "upload_type": "software",
+  "access_right": "open"
+}

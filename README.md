@@ -163,6 +163,24 @@ python examples/ebbb_comparison.py
 
 The 2.25 mm spacing delivers 4.8x more current density at the cortex with nearly identical focality. The skull attenuates the tighter (1.0 mm) array more because the return electrodes partially cancel the center electrode's field before it penetrates. This quantitatively supports the tunable BBB opening area observed in Roy, Siwakoti, ... Sigdel et al. (bioRxiv 2026).
 
+### Sample figures
+
+**Current density cross-section** (4+1 concentric, 1.0 mm vs 2.25 mm spacing):
+
+![Field comparison](docs/figures/field_comparison_1mm_vs_2.25mm.png)
+
+**Lateral focality at cortex surface:**
+
+![Lateral focality](docs/figures/lateral_focality_comparison.png)
+
+**Depth attenuation profiles** (log scale, peak radial location):
+
+![Depth profiles](docs/figures/depth_profiles.png)
+
+**Current flow direction:**
+
+![Current flow](docs/figures/current_flow.png)
+
 ## Running tests
 
 ```bash
@@ -182,6 +200,8 @@ Tests include physics validation: homogeneous half-space accuracy, Jz interface 
 
 ## Citation
 
+GitHub will show a "Cite this repository" button from the included `CITATION.cff`. For BibTeX:
+
 ```bibtex
 @software{sigdel2026epicranial,
   author = {Sigdel, Ashok},
@@ -191,6 +211,7 @@ Tests include physics validation: homogeneous half-space accuracy, Jz interface 
   url = {https://github.com/asigdel-unique/BBB-project-epicranial-stim-solver}
 }
 ```
+
 
 ## License
 

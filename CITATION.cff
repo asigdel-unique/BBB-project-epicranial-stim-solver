@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "epicranial-stim-solver"
+abstract: >-
+  Design and safety-limit solver for concentric (4+1) vs. bipolar
+  epicranial neural stimulation arrays. Computes layered-tissue
+  electric fields, Pennes bioheat thermal rise, three-way safety
+  limits, parameter sweep/Pareto design maps, and thin-film device
+  survivability for SU-8/Cr-Au-Pt/SU-8 electrode stacks.
+authors:
+  - family-names: Sigdel
+    given-names: Ashok
+    orcid: ""
+keywords:
+  - epicranial stimulation
+  - tDCS
+  - electrode design
+  - blood-brain barrier
+  - neural stimulation
+  - thin-film electrodes
+  - safety analysis
+license: MIT
+repository-code: "https://github.com/asigdel-unique/BBB-project-epicranial-stim-solver"
+version: "1.0.0"
+date-released: "2026-12-22"
