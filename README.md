@@ -147,6 +147,22 @@ Parameters from Sellen, Siwakoti, Sigdel et al., Front. Bioeng. Biotechnol. 13:1
 - Electrode diameter: 650 um, nano-Pt roughness factor 4x
 - Center-to-cathode spacing: 2.25 mm
 
+## eBBB electrode spacing comparison
+
+Comparison of 1.0 mm vs 2.25 mm center-to-cathode spacing using the actual preprint geometry (650 um electrodes, 0.8 mA DC, 480 s):
+
+```bash
+python examples/ebbb_comparison.py
+```
+
+| Metric | 1.0 mm spacing | 2.25 mm spacing |
+|---|---|---|
+| Cortical peak |J| | 0.022 A/m^2 | 0.104 A/m^2 |
+| Peak J ratio | 1x | **4.8x** |
+| FWHM at cortex | 4.9 mm | 5.0 mm |
+
+The 2.25 mm spacing delivers 4.8x more current density at the cortex with nearly identical focality. The skull attenuates the tighter (1.0 mm) array more because the return electrodes partially cancel the center electrode's field before it penetrates. This quantitatively supports the tunable BBB opening area observed in Roy, Siwakoti, ... Sigdel et al. (bioRxiv 2026).
+
 ## Running tests
 
 ```bash
