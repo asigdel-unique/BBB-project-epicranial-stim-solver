@@ -183,7 +183,7 @@ def run_sweep(
                 )
 
             field = solve_field(layout, layers, Nr=Nr, Nz=Nz, Nk=Nk)
-            thermal = solve_thermal(field, layers, duration=duration, Nt=20)
+            thermal = solve_thermal(field, layout=layout, layers=layers, duration=duration, Nt=20)
             verdict = check_safety(
                 layout, field, thermal,
                 charge_density_limit=charge_density_limit,

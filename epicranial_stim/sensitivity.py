@@ -50,7 +50,7 @@ def _run_single(
     duration: float,
 ) -> SingleRunResult:
     field = solve_field(layout, layers, Nr=120, Nz=70, Nk=300)
-    thermal = solve_thermal(field, layers, duration=duration, Nt=30)
+    thermal = solve_thermal(field, layout=layout, layers=layers, duration=duration, Nt=30)
     verdict = check_safety(layout, field, thermal)
     cortex_idx = _cortex_surface_idx(field.z, layers)
     foc = _compute_focality(field, cortex_idx)

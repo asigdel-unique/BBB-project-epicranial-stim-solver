@@ -126,7 +126,7 @@ def main(argv: list[str] | None = None) -> None:
         print(f"Solving concentric 4+1 (cr={args.center_radius*1e3:.2f} mm, "
               f"rr={args.ring_radius*1e3:.1f} mm)...")
         field = solve_field(layout)
-        thermal = solve_thermal(field, duration=args.duration)
+        thermal = solve_thermal(field, layout=layout, duration=args.duration)
         verdict = check_safety(layout, field, thermal)
         layouts.append(layout)
         fields.append(field)
@@ -145,7 +145,7 @@ def main(argv: list[str] | None = None) -> None:
         print(f"\nSolving bipolar (r={args.center_radius*1e3:.2f} mm, "
               f"sep={args.ring_radius*1e3:.1f} mm)...")
         field = solve_field(layout)
-        thermal = solve_thermal(field, duration=args.duration)
+        thermal = solve_thermal(field, layout=layout, duration=args.duration)
         verdict = check_safety(layout, field, thermal)
         layouts.append(layout)
         fields.append(field)

@@ -295,20 +295,26 @@ def analyze_electrode(
 
     cic_util = Qd_echem / echem_limits.Qinj_max
 
-    # Electrode polarization voltage estimate via Butler-Volmer
-    # For Pt in PBS, exchange current density i0 ~ 1-10 A/m^2
-    # Tafel slope ~ 120 mV/decade for Pt
-    i0 = 5.0  # A/m^2 for nano-Pt (higher than smooth Pt due to area)
-    b = 0.120  # V/decade (Tafel slope)
-    if J_echem > 0:
-        V_pol = b * np.log10(J_echem / i0) if J_echem > i0 else 0.0
-    else:
-        V_pol = 0.0
-    V_pol = max(V_pol, 0.0)
+    # DC polarization voltage model
+    # Double-layer capacitance for Pt: ~20-40 uF/cm^2 geometric,
+    # multiplied by roughness factor for nano-Pt.
+    C_dl_specific = 30e-4  # 30 uF/cm^2 = 30e-4 F/m^2 (geometric)
+    roughness = A_echem / (A_geo + 1e-30)
+    C_dl = C_dl_specific * roughness * A_geo  # total capacitance [F]
 
-    water_window_range = (echem_limits.water_window_anodic
-                          - echem_limits.water_window_cathodic)
-    within_ww = abs(V_pol) < water_window_range
+    # Charge that fits within the water window capacitively
+    ww_anodic = echem_limits.water_window_anodic
+    Q_cap_max = C_dl * ww_anodic  # max charge before faradaic onset [C]
+
+    if Q <= Q_cap_max:
+        V_pol = Q / (C_dl + 1e-30)
+    else:
+        # Capacitor saturated: electrode is at the water window edge,
+        # excess charge drives faradaic reactions (electrolysis).
+        # V_pol stays near the anodic limit; flag as unsafe.
+        V_pol = ww_anodic + 0.120 * np.log10(Q / (Q_cap_max + 1e-30))
+
+    within_ww = V_pol < ww_anodic
 
     return ElectrodeAnalysis(
         geometric_current_density=J_geo,

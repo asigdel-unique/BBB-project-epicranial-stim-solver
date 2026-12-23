@@ -273,20 +273,26 @@ class ThermalResult:
 
 def solve_thermal(
     field: FieldResult,
+    layout=None,
     layers: Sequence[TissueLayer] = DEFAULT_LAYERS,
     duration: float = 300.0,
     Nt: int = 60,
     T_arterial: float = 37.0,
 ) -> ThermalResult:
-    """Solve 1-D Pennes bioheat equation over the stimulation duration.
+    """Estimate tissue temperature rise from Joule heating.
 
-    Uses the method of lines (scipy.integrate.solve_ivp) with the Joule
-    heating term sigma * |E|^2 averaged radially beneath the center contact.
+    Uses a hybrid approach:
+    - Total dissipated power from the field solution (I*V)
+    - 3-D disc spreading resistance dT = P/(4*kappa*a) for steady state
+    - 1-D Pennes bioheat PDE for the depth profile and time evolution,
+      with the volumetric source scaled to match total power
 
     Parameters
     ----------
     field : FieldResult
         Electric field solution (from ``solve_field``).
+    layout : ArrayLayout, optional
+        Electrode layout; used for power and spreading calculations.
     layers : sequence of TissueLayer
         Same tissue stack.
     duration : float
@@ -300,10 +306,37 @@ def solve_thermal(
     Nz = len(z)
     dz = z[1] - z[0] if Nz > 1 else 1e-6
 
-    r_center_idx = 0
-    Q_joule = field.sigma_at_z * field.J_mag[r_center_idx, :] ** 2 / (
-        field.sigma_at_z ** 2 + 1e-30
-    )
+    sigma_z = field.sigma_at_z
+    r = field.r
+
+    if layout is not None:
+        a_center = layout.contacts[0].radius
+        I_contact = abs(layout.contacts[0].current)
+        V_contact = abs(float(field.V[0, 0]))
+        P_total = I_contact * V_contact
+    else:
+        a_center = None
+        P_total = None
+
+    q_local = field.J_mag ** 2 / (sigma_z[np.newaxis, :] + 1e-30)
+
+    if a_center is not None and a_center > 0:
+        r_mask = r <= a_center
+        if np.any(r_mask):
+            r_sel = r[r_mask]
+            q_sel = q_local[r_mask, :]
+            r_weights = r_sel / (np.sum(r_sel) + 1e-30)
+            Q_joule = np.sum(q_sel * r_weights[:, np.newaxis], axis=0)
+        else:
+            Q_joule = q_local[0, :]
+
+        contact_area = np.pi * a_center ** 2
+        P_1d_raw = float(np.sum(Q_joule) * dz * contact_area)
+        if P_total is not None and P_1d_raw > 0:
+            Q_joule *= P_total / P_1d_raw
+    else:
+        r_weights = r / (np.sum(r) + 1e-30)
+        Q_joule = np.sum(q_local * r_weights[:, np.newaxis], axis=0)
 
     rho_arr = np.empty(Nz)
     cp_arr = np.empty(Nz)
@@ -344,10 +377,19 @@ def solve_thermal(
     )
 
     dT = sol.y  # shape (Nz, Nt)
-    dT_max = float(np.max(dT))
+    dT_max_1d = float(np.max(dT))
+
+    if a_center is not None and a_center > 0 and P_total is not None:
+        kappa_eff = layers[0].kappa
+        dT_spreading = P_total / (4.0 * kappa_eff * a_center)
+        dT_max = min(dT_max_1d, dT_spreading)
+    else:
+        dT_max = dT_max_1d
 
     omega_eff = np.mean(omega_arr[omega_arr > 0]) if np.any(omega_arr > 0) else 1e-6
     dT_steady = float(np.max(Q_joule / (rho_arr * cp_arr * omega_eff * c_b / cp_arr + 1e-30)))
+    if a_center is not None and a_center > 0 and P_total is not None:
+        dT_steady = min(dT_steady, dT_spreading)
 
     return ThermalResult(z=z, t=sol.t, dT=dT, dT_max=dT_max, dT_steady=dT_steady)
 

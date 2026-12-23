@@ -62,7 +62,7 @@ for label, spacing in SPACINGS.items():
     )
     field = solve_field(layout, Nr=200, Nz=150, Nk=512,
                         r_max=15e-3, z_max=15e-3)
-    thermal = solve_thermal(field, duration=DURATION, Nt=60)
+    thermal = solve_thermal(field, layout=layout, duration=DURATION, Nt=60)
     verdict = check_safety(layout, field, thermal)
     cortex_idx = _cortex_surface_idx(field.z, DEFAULT_LAYERS)
     results[label] = {
